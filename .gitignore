@@ -1,0 +1,13 @@
+﻿.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+.env
+hybrid-cloud-full.zip
+hybrid-cloud-clean.zip
+_zip_stage/

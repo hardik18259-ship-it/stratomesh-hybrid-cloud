@@ -1,0 +1,61 @@
+#!/usr/bin/python3
+"""Installed root-owned on an isolated lab target. Only portal-owned IPv4 allows."""
+import fcntl, ipaddress, json, os, re, subprocess, sys
+RULE=re.compile(r"hc-[0-9a-f]{32}")
+PROTECTED={22,8000,8080,6443,10250,51820}
+def run(*args):
+    p=subprocess.run(["/usr/sbin/ufw",*args],capture_output=True,text=True,env={**os.environ,"LC_ALL":"C"})
+    if p.returncode: raise RuntimeError(p.stderr.strip() or p.stdout.strip())
+    return p.stdout
+def parsed():
+    listing=run("status","numbered")
+    if not listing.startswith("Status: active"): raise RuntimeError("UFW inactive; configure and enable it first")
+    result=[]
+    for line in listing.splitlines():
+        m=re.match(r"\[\s*(\d+)\]\s+(\d+)/(tcp|udp)\s+ALLOW IN\s+(.+?)(?:\s+#\s*(.*))?\s*$",line)
+        if m:
+            n,port,proto,source,comment=m.groups()
+            try: source=str(ipaddress.IPv4Network("0.0.0.0/0" if source.strip()=="Anywhere" else source.strip(),strict=False))
+            except ValueError: continue
+            result.append({"id":comment or "","port":int(port),"protocol":proto,"source":source,"number":int(n)})
+    return result
+def managed():
+    return {r["id"]:r for r in parsed() if RULE.fullmatch(r["id"])}
+def add(rid,port,proto,source):
+    existing=parsed()
+    if any((r["port"],r["protocol"],r["source"])==(port,proto,source) for r in existing): raise ValueError("Identical allow rule already exists (managed or external)")
+    run("allow","from",source,"to","any","port",str(port),"proto",proto,"comment",rid)
+    if rid not in managed(): raise RuntimeError("Rule not created (may duplicate an external rule); inspect UFW")
+def delete(rid):
+    r=managed().get(rid)
+    if not r: raise ValueError("Managed rule not found")
+    run("--force","delete",str(r["number"]))
+    if rid in managed(): raise RuntimeError("Rule deletion not verified")
+def main():
+    args=sys.argv[1:]
+    if args==["list"]:
+        print(json.dumps([{k:v for k,v in r.items() if k!="number"} for r in managed().values()]));return
+    if len(args)<2 or not RULE.fullmatch(args[1]): raise ValueError("Invalid rule ID")
+    verb,rid=args[:2]
+    if verb=="delete" and len(args)==2: delete(rid);return
+    if verb not in ("add","update") or len(args)!=5: raise ValueError("Invalid arguments")
+    port=int(args[2]);proto=args[3];source=str(ipaddress.IPv4Network(args[4],strict=False))
+    if not 1<=port<=65535 or port in PROTECTED or proto not in ("tcp","udp"): raise ValueError("Invalid or protected port/protocol")
+    old=managed().get(rid)
+    if verb=="add":
+        if old: raise ValueError("Rule already exists")
+        add(rid,port,proto,source)
+    else:
+        if not old: raise ValueError("Managed rule not found")
+        if (old["port"],old["protocol"],old["source"])==(port,proto,source): return
+        delete(rid)
+        try: add(rid,port,proto,source)
+        except Exception as first:
+            try: add(rid,old["port"],old["protocol"],old["source"])
+            except Exception as rollback: raise RuntimeError(f"Update and rollback failed: {first}; {rollback}") from first
+            raise RuntimeError(f"Update failed; previous rule restored: {first}") from first
+if __name__=="__main__":
+    try:
+        with open("/run/lock/hybrid-firewall.lock","w") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX); main()
+    except Exception as e: print(str(e),file=sys.stderr); sys.exit(1)

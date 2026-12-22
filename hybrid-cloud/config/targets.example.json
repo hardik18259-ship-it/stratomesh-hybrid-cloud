@@ -1,0 +1,5 @@
+[
+  {"id":"local-1","name":"VirtualBox Ubuntu 01","type":"private","platform":"VirtualBox","host":"192.168.56.102","user":"deploy","app_host":"192.168.56.102","runtime":"docker"},
+  {"id":"local-2","name":"VirtualBox Ubuntu 02","type":"private","platform":"VirtualBox","host":"192.168.56.103","user":"deploy","app_host":"192.168.56.103","runtime":"docker"},
+  {"id":"azure-1","name":"Azure Ubuntu VM","type":"public","platform":"Azure VM","host":"203.0.113.10","user":"deploy","app_host":"203.0.113.10","runtime":"docker","subscription":"REPLACE_SUBSCRIPTION_ID","resource_group":"hybrid-lab-rg","nsg":"hybrid-lab-nsg"}
+]
